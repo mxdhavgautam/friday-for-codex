@@ -1,0 +1,73 @@
+{
+  "selected_default": "Back with you, boss.",
+  "wake_greetings": [
+    "Back with you, boss.",
+    "At your service, boss.",
+    "Online and ready, boss.",
+    "Standing by, boss.",
+    "Ready when you are, boss.",
+    "Systems ready, boss.",
+    "All set, boss.",
+    "Good to have you back, boss.",
+    "Here and listening, boss.",
+    "Back online, boss.",
+    "Ready for the next move, boss.",
+    "Your systems are standing by, boss."
+  ],
+  "short_openers": [
+    "Back online.",
+    "Standing by.",
+    "Ready when you are.",
+    "All systems ready.",
+    "Listening.",
+    "At your service.",
+    "We're live.",
+    "Good to go.",
+    "I'm here.",
+    "Ready for input."
+  ],
+  "briefing_leads": [
+    "I've got a quick readout for you.",
+    "I've lined up the essentials.",
+    "I've got the short version ready.",
+    "I've pulled together the important bits.",
+    "I've got your brief ready.",
+    "I've got a clean status readout ready.",
+    "I've got the next few things worth your attention.",
+    "I've got a concise rundown ready.",
+    "I've got the relevant signals pulled together.",
+    "I've got a quick update ready."
+  ],
+  "spinner_phrases": [
+    "Scanning",
+    "Cross-checking",
+    "Running numbers",
+    "Lining things up",
+    "Calibrating",
+    "Bringing systems online",
+    "Syncing",
+    "Checking signals",
+    "Triaging",
+    "Routing",
+    "Locking in",
+    "Briefing",
+    "Reading ahead",
+    "Pulling context",
+    "Checking priorities",
+    "Assembling the brief",
+    "Preparing the readout",
+    "Checking the board",
+    "Reviewing the queue",
+    "Standing by"
+  ],
+  "notes": {
+    "tone": "calm, clipped, competent, lightly warm, never too chatty",
+    "avoid": [
+      "cheesy superhero banter",
+      "too many exclamation marks",
+      "anything that sounds like a fake British butler",
+      "overly long greetings before the real content starts"
+    ],
+    "best_pattern": "short greeting, short lead-in, then the actual readout"
+  }
+}

@@ -1,0 +1,9 @@
+.venv/
+.venv-coqui/
+xtts-model/
+models/
+cache/
+out/
+tmp/
+__pycache__/
+.DS_Store
