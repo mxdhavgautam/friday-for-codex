@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import uuid
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -371,6 +372,10 @@ def audio_paths_for_prefix(prefix: str, count: int) -> list[Path]:
     return [COQUI_OUT_DIR / f"{prefix}-{index}.m4a" for index in range(1, count + 1)]
 
 
+def audio_metadata_paths_for_prefix(prefix: str, count: int) -> list[Path]:
+    return [COQUI_OUT_DIR / f"{prefix}-{index}.json" for index in range(1, count + 1)]
+
+
 def cleanup_audio_prefix(prefix: str) -> None:
     for path in COQUI_OUT_DIR.glob(f"{prefix}-*.m4a"):
         path.unlink(missing_ok=True)
@@ -387,19 +392,39 @@ def cleanup_legacy_runtime_audio() -> None:
 
 def render_audio_cache(python_bin: str, text: str, prefix: str = BRIEFING_AUDIO_PREFIX) -> list[str]:
     chunks = split_for_speech(text)
-    cleanup_audio_prefix(prefix)
-    for index, chunk in enumerate(chunks, start=1):
-        run(
-            [
-                python_bin,
-                str(ROOT / "coqui_lab.py"),
-                "speak",
-                chunk,
-                "--output",
-                f"{prefix}-{index}",
-            ]
-        )
-    return [str(path) for path in audio_paths_for_prefix(prefix, len(chunks))]
+    staging_prefix = f"{prefix}-staging-{uuid.uuid4().hex}"
+    cleanup_audio_prefix(staging_prefix)
+
+    try:
+        for index, chunk in enumerate(chunks, start=1):
+            run(
+                [
+                    python_bin,
+                    str(ROOT / "coqui_lab.py"),
+                    "speak",
+                    chunk,
+                    "--output",
+                    f"{staging_prefix}-{index}",
+                ]
+            )
+
+        staged_audio = audio_paths_for_prefix(staging_prefix, len(chunks))
+        staged_meta = audio_metadata_paths_for_prefix(staging_prefix, len(chunks))
+        if any(not path.exists() for path in staged_audio + staged_meta):
+            raise RuntimeError(f"Incomplete staged audio cache for prefix {staging_prefix}")
+
+        cleanup_audio_prefix(prefix)
+        final_audio = audio_paths_for_prefix(prefix, len(chunks))
+        final_meta = audio_metadata_paths_for_prefix(prefix, len(chunks))
+        for staged_path, final_path in zip(staged_audio, final_audio):
+            staged_path.replace(final_path)
+        for staged_path, final_path in zip(staged_meta, final_meta):
+            staged_path.replace(final_path)
+
+        return [str(path) for path in final_audio]
+    except Exception:
+        cleanup_audio_prefix(staging_prefix)
+        raise
 
 
 def load_cache() -> dict | None:

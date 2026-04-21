@@ -8,6 +8,8 @@ PIP_BIN="$VENV_DIR/bin/pip"
 CACHE_ROOT="$ROOT/.cache"
 PYTHON_CMD=""
 PIP_FLAGS=(--disable-pip-version-check --progress-bar off -q)
+WAKE_PHRASE="wake up daddy's home"
+ENABLE_VOICE_ACTIVATION=1
 
 log() {
   printf '[install] %s\n' "$1"
@@ -16,6 +18,25 @@ log() {
 fail() {
   printf '[install] %s\n' "$1" >&2
   exit 1
+}
+
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --wake-phrase)
+        shift
+        [[ $# -gt 0 ]] || fail "Missing value for --wake-phrase"
+        WAKE_PHRASE="$1"
+        ;;
+      --skip-voice-activation)
+        ENABLE_VOICE_ACTIVATION=0
+        ;;
+      *)
+        fail "Unknown argument: $1"
+        ;;
+    esac
+    shift
+  done
 }
 
 require_macos() {
@@ -115,7 +136,13 @@ install_launch_agent() {
   "$PYTHON_BIN" "$ROOT/automation/manage_launch_agent.py" install >/dev/null
 }
 
+install_voice_activation() {
+  log "Installing voice activation shim and guided macOS setup"
+  "$PYTHON_BIN" "$ROOT/automation/voice_activation.py" install --repo-root "$ROOT" --wake-phrase "$WAKE_PHRASE"
+}
+
 main() {
+  parse_args "$@"
   require_macos
   ensure_brew
   ensure_python_command
@@ -129,10 +156,15 @@ main() {
   prerender_greetings
   warm_cache
   install_launch_agent
+  if (( ENABLE_VOICE_ACTIVATION )); then
+    install_voice_activation
+  else
+    log "Skipping voice activation because --skip-voice-activation was passed."
+  fi
 
   log "Install complete."
   log "Repo root: $ROOT"
-  log "Next manual steps: make sure your Codex Gmail/Calendar connectors are configured, then wire your wake phrase to run this project."
+  log "Make sure your Codex Gmail/Calendar connectors are configured."
 }
 
 main "$@"
