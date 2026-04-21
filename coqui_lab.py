@@ -10,15 +10,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import torch
-from TTS.api import TTS
-from TTS.utils.synthesizer import Synthesizer
-
-
 ROOT = Path(__file__).resolve().parent
 OUT_DIR = ROOT / "out"
 TMP_DIR = ROOT / "tmp"
 COQUI_OUT_DIR = OUT_DIR / "coqui"
+CACHE_ROOT = ROOT / ".cache"
 MODEL_DIR = ROOT / "xtts-model"
 MODEL_PATH = MODEL_DIR / "model.pth"
 CONFIG_PATH = MODEL_DIR / "config.json"
@@ -69,6 +65,27 @@ DEFAULT_GREETINGS = [
 GREETING_BANK_PREFIX = "greeting-bank"
 
 
+def bootstrap_runtime_env() -> None:
+    TMP_DIR.mkdir(exist_ok=True)
+    CACHE_ROOT.mkdir(exist_ok=True)
+    (CACHE_ROOT / "pip").mkdir(exist_ok=True)
+    (CACHE_ROOT / "huggingface").mkdir(exist_ok=True)
+    (CACHE_ROOT / "xdg").mkdir(exist_ok=True)
+    (CACHE_ROOT / "torchinductor").mkdir(exist_ok=True)
+    os.environ.setdefault("TMPDIR", str(TMP_DIR))
+    os.environ.setdefault("PIP_CACHE_DIR", str(CACHE_ROOT / "pip"))
+    os.environ.setdefault("HF_HOME", str(CACHE_ROOT / "huggingface"))
+    os.environ.setdefault("XDG_CACHE_HOME", str(CACHE_ROOT / "xdg"))
+    os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR", str(CACHE_ROOT / "torchinductor"))
+
+
+bootstrap_runtime_env()
+
+import torch
+from TTS.api import TTS
+from TTS.utils.synthesizer import Synthesizer
+
+
 def ensure_dirs() -> None:
     OUT_DIR.mkdir(exist_ok=True)
     TMP_DIR.mkdir(exist_ok=True)
@@ -90,8 +107,12 @@ def require_binary(name: str) -> None:
         raise SystemExit(f"Missing required binary: {name}")
 
 
-def run(cmd: list[str]) -> None:
-    subprocess.run(cmd, check=True)
+def run(cmd: list[str], *, quiet: bool = False) -> None:
+    kwargs = {}
+    if quiet:
+        kwargs["stdout"] = subprocess.DEVNULL
+        kwargs["stderr"] = subprocess.DEVNULL
+    subprocess.run(cmd, check=True, **kwargs)
 
 
 def sanitize_filename(text: str) -> str:
@@ -233,7 +254,8 @@ def render_mastered(
             "-b:a",
             "224k",
             str(mastered),
-        ]
+        ],
+        quiet=True,
     )
 
     meta = {

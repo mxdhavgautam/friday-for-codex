@@ -5,11 +5,9 @@ import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -26,9 +24,9 @@ COQUI_OUT_DIR = ROOT / "out" / "coqui"
 TMP_DIR = ROOT / "tmp"
 CACHE_DIR = ROOT / "cache"
 CACHE_PATH = CACHE_DIR / "latest_briefing.json"
+CACHE_ROOT = ROOT / ".cache"
 CHRONICLE_DIR = Path.home() / ".codex" / "memories_extensions" / "chronicle"
 CHRONICLE_RESOURCES_DIR = CHRONICLE_DIR / "resources"
-CHRONICLE_SCREEN_DIR = Path(tempfile.gettempdir()) / "chronicle" / "screen_recording"
 CHRONICLE_PIDFILE = Path(tempfile.gettempdir()) / "codex_tape_recorder" / "chronicle-started.pid"
 DEFAULT_RECENT_CHATS = 10
 DEFAULT_MAX_CACHE_AGE_MINUTES = 30
@@ -37,11 +35,27 @@ FAST_REASONING = "high"
 BRIEFING_AUDIO_PREFIX = "cached-briefing"
 LEGACY_RUNTIME_AUDIO_PREFIXES = ("live-fallback", "wake-briefing")
 GREETING_BANK_PREFIX = "greeting-bank"
-CHRONICLE_TEMP_IMAGE_PREFIX = "chronicle-live-display"
 CHRONICLE_MAX_10MIN_SUMMARIES = 2
 CHRONICLE_MAX_6H_SUMMARIES = 1
 CHRONICLE_RESOURCE_CHAR_LIMIT = 1400
-CHRONICLE_LIVE_IMAGE_MAX_AGE_MINUTES = 15
+
+
+def bootstrap_runtime_env() -> None:
+    TMP_DIR.mkdir(exist_ok=True)
+    CACHE_ROOT.mkdir(exist_ok=True)
+    (CACHE_ROOT / "pip").mkdir(exist_ok=True)
+    (CACHE_ROOT / "huggingface").mkdir(exist_ok=True)
+    (CACHE_ROOT / "xdg").mkdir(exist_ok=True)
+    (CACHE_ROOT / "torchinductor").mkdir(exist_ok=True)
+    os.environ.setdefault("TMPDIR", str(TMP_DIR))
+    os.environ.setdefault("PIP_CACHE_DIR", str(CACHE_ROOT / "pip"))
+    os.environ.setdefault("HF_HOME", str(CACHE_ROOT / "huggingface"))
+    os.environ.setdefault("XDG_CACHE_HOME", str(CACHE_ROOT / "xdg"))
+    os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR", str(CACHE_ROOT / "torchinductor"))
+    tempfile.tempdir = str(TMP_DIR)
+
+
+bootstrap_runtime_env()
 
 
 def run(cmd: list[str], *, capture_output: bool = False) -> subprocess.CompletedProcess[str]:
@@ -175,54 +189,11 @@ def chronicle_resource_entries() -> list[dict[str, str]]:
     return entries
 
 
-def cleanup_chronicle_temp_images() -> None:
-    for path in TMP_DIR.glob(f"{CHRONICLE_TEMP_IMAGE_PREFIX}-*.jpg"):
-        path.unlink(missing_ok=True)
-
-
-def chronicle_ocr_path_for_image(image_path: Path) -> Path:
-    return image_path.with_name(image_path.name.replace("-latest.jpg", ".ocr.jsonl"))
-
-
-def chronicle_image_rank(image_path: Path) -> tuple[int, float]:
-    ocr_path = chronicle_ocr_path_for_image(image_path)
-    ocr_size = ocr_path.stat().st_size if ocr_path.exists() else 0
-    return (ocr_size, image_path.stat().st_mtime)
-
-
-def copy_live_chronicle_images(max_images: int = 1) -> list[Path]:
-    cleanup_chronicle_temp_images()
-    if not chronicle_is_running() or not CHRONICLE_SCREEN_DIR.exists():
-        return []
-
-    cutoff = time.time() - (CHRONICLE_LIVE_IMAGE_MAX_AGE_MINUTES * 60)
-    paths: list[Path] = []
-    seen_displays: set[str] = set()
-
-    candidates = sorted(CHRONICLE_SCREEN_DIR.glob("*-latest.jpg"), key=chronicle_image_rank, reverse=True)
-    for source in candidates:
-        if source.stat().st_mtime < cutoff:
-            continue
-        match = re.search(r"display-(\d+)-latest\.jpg$", source.name)
-        display_id = match.group(1) if match else str(len(paths) + 1)
-        if display_id in seen_displays:
-            continue
-        target = TMP_DIR / f"{CHRONICLE_TEMP_IMAGE_PREFIX}-{display_id}.jpg"
-        shutil.copy2(source, target)
-        paths.append(target)
-        seen_displays.add(display_id)
-        if len(paths) >= max_images:
-            break
-    return paths
-
-
 def chronicle_context() -> dict[str, object]:
     resources = chronicle_resource_entries()
-    live_images = copy_live_chronicle_images()
     return {
         "running": chronicle_is_running(),
         "resources": resources,
-        "live_images": live_images,
     }
 
 
@@ -300,8 +271,6 @@ def build_prompt(workspace: Path, chat_contexts: list[dict[str, str]], chronicle
         )
     else:
         chronicle_recent = "- No persisted Chronicle summaries are available yet."
-    chronicle_live_images = chronicle.get("live_images", [])
-    live_image_count = len(chronicle_live_images) if isinstance(chronicle_live_images, list) else 0
     return f"""You are generating a short spoken context update for the user.
 
 Context:
@@ -310,7 +279,6 @@ Context:
 - Chronicle is currently {"running" if chronicle.get("running") else "not confirmed running"}.
 - Latest Chronicle memory summaries:
 {chronicle_recent}
-- Live Chronicle screenshots attached: {live_image_count}
 - Recent Codex chat context from the most recently updated chats:
 {recent}
 
@@ -322,13 +290,10 @@ Instructions:
 - Do not let any single source dominate automatically. Chronicle and chats describe active work context; calendar and email define timing and urgency.
 - Before writing the final response, internally extract candidate tasks or obligations from all available sources and compare them.
 - Weigh each candidate using urgency, importance, deadline proximity, time remaining, blocking impact, and whether it is reinforced by multiple sources.
-- If Chronicle screenshots are attached, use them to infer the user's very recent work context before deciding what they should resume.
-- When using Chronicle screenshots, focus on the main foreground work window and ignore small notifications, menu extras, or transient system alerts.
-- Do not infer that the machine is locked unless the main Chronicle screenshot is clearly a full login or lock screen.
 - If Chronicle memory summaries are present, treat them as high-value evidence of what the user has been doing recently.
+- If Chronicle memory summaries are not available yet, rely on recent chats plus the available email and calendar context instead of inventing missing Chronicle details.
 - If Chronicle and recent chats both point to the same active workstream, strongly prefer that as the first thing to resume unless another task has a clearly tighter deadline within the next 48 hours.
 - Do not let a routine administrative email outrank the user's live work context unless it is genuinely urgent, blocks current work, or has a near deadline.
-- If live Chronicle context shows the user is actively in the middle of something right now, that task should usually appear first or second in the recommendation order.
 - A task supported by multiple sources should usually outrank a single-source task, unless the single-source task has a clearly tighter deadline or higher impact.
 - Use the recent chat context above to reason about what is most pressing based on recency and overall urgency, not just titles.
 - Return plain text only.
@@ -512,7 +477,7 @@ def open_codex_app(workspace: Path) -> None:
     )
 
 
-def generate_briefing(workspace: Path, prompt: str, image_paths: list[Path]) -> str:
+def generate_briefing(workspace: Path, prompt: str) -> str:
     with tempfile.NamedTemporaryFile("r+", encoding="utf-8", delete=False) as handle:
         output_path = Path(handle.name)
 
@@ -530,8 +495,6 @@ def generate_briefing(workspace: Path, prompt: str, image_paths: list[Path]) -> 
             "-o",
             str(output_path),
         ]
-        for image_path in image_paths:
-            cmd.extend(["-i", str(image_path)])
         cmd.extend(["--", prompt])
         run(
             cmd,
@@ -541,19 +504,13 @@ def generate_briefing(workspace: Path, prompt: str, image_paths: list[Path]) -> 
         return " ".join(text.split())
     finally:
         output_path.unlink(missing_ok=True)
-        cleanup_chronicle_temp_images()
 
 
 def refresh_cache(workspace: Path, python_bin: str, recent_chats: int) -> dict:
     chat_contexts = recent_chat_contexts(recent_chats)
     chronicle = chronicle_context()
     prompt = build_prompt(workspace, chat_contexts, chronicle)
-    image_paths = chronicle.get("live_images", [])
-    text = generate_briefing(
-        workspace,
-        prompt,
-        [path for path in image_paths if isinstance(path, Path)],
-    )
+    text = generate_briefing(workspace, prompt)
     audio_files = render_audio_cache(python_bin, text)
     return save_cache(text, chat_contexts, audio_files)
 
@@ -609,7 +566,6 @@ def main() -> None:
 
     ensure_dirs()
     cleanup_legacy_runtime_audio()
-    cleanup_chronicle_temp_images()
     workspace = Path(args.workspace).resolve()
     python_bin = sys.executable
     chat_contexts = recent_chat_contexts(args.recent_chats)
@@ -618,7 +574,6 @@ def main() -> None:
 
     if args.print_prompt:
         print(prompt)
-        cleanup_chronicle_temp_images()
         return
 
     cache = load_cache()
@@ -631,7 +586,6 @@ def main() -> None:
             },
             indent=2,
         ))
-        cleanup_chronicle_temp_images()
         return
 
     if args.refresh_only:

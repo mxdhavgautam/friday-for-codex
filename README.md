@@ -1,176 +1,75 @@
 # Friday for Codex
 
-`Friday for Codex` is a local macOS project that gives Codex a cinematic assistant-style wake-up flow.
+`Friday for Codex` is a local macOS project that gives Codex a voice-first wake-up flow.
 
-The idea is simple:
+You say your wake phrase, a fast pre-rendered greeting plays, Codex opens, and then you get a spoken briefing about what to pick up next.
 
-- you say a wake phrase
-- a short pre-rendered greeting plays in a polished voice
-- Codex opens and gathers context
-- a spoken briefing tells you what you should probably work on next
+This project is inspired by the JARVIS/FRIDAY vibe, but the implementation is practical. It is built for normal local use on a Mac, not as a fake movie demo.
 
-The long-term vibe is inspired by JARVIS/FRIDAY, but the implementation is practical and local-first.
+## What It Does
 
-## What this project does
+- Plays a polished pre-rendered greeting immediately.
+- Opens the Codex app/workspace.
+- Uses a cached briefing so wake-up feels fast.
+- Refreshes that briefing every 30 minutes with a macOS LaunchAgent.
+- Speaks the final briefing sentence by sentence in a local XTTS voice.
 
-Right now this project can:
+## What The Briefing Uses
 
-- generate a custom assistant-style voice using Coqui XTTS v2
-- keep a bank of pre-rendered greeting lines for fast startup
-- open Codex and speak a cached briefing
-- refresh that briefing in advance so wake-up feels more natural
-- build the briefing from multiple sources:
-  - Chronicle
-  - recent Codex chats
-  - recent email context
-  - Google Calendar context
+The briefing is generated from multiple sources together:
 
-The briefing engine is trying to answer one useful question:
+- Chronicle summaries
+- the 10 most recently updated Codex chats
+- the last 10 received emails
+- Google Calendar context
 
-`What should I pick up next, based on what I was doing, what is coming up, and what is urgent?`
-
-## Current architecture
-
-There are two main scripts in this repo.
-
-### `coqui_lab.py`
-
-This handles the voice side.
-
-It can:
-
-- speak arbitrary text
-- generate a random greeting
-- pre-render the full greeting bank
-- play a pre-rendered greeting instantly
-
-### `wake_briefing.py`
-
-This handles the wake-up flow.
-
-It can:
-
-- play the greeting
-- open Codex
-- use a cached briefing if it is still fresh
-- refresh the briefing when needed
-- speak the briefing sentence by sentence
-
-## How the briefing is decided
-
-The refresh logic currently looks at four kinds of context:
-
-1. Chronicle
-2. recent Codex chats
-3. last 10 received emails
-4. calendar context
-
-The intended balance is:
-
-- Chronicle + chats explain what you have actually been doing
-- email + calendar explain urgency, deadlines, and outside asks
-
-The model then tries to recommend the top `2-3` next tasks based on:
+The ranking logic tries to balance:
 
 - urgency
 - importance
 - deadline proximity
 - time remaining
 - blocking impact
-- overlap across multiple sources
+- whether the same task shows up across multiple sources
 
-## Chronicle support
+Important: this project does **not** use live Chronicle screenshots anymore.
 
-This project already supports Chronicle in two ways:
+It uses:
 
-1. If Chronicle memory summaries exist, they are used directly.
-2. If Chronicle was only recently enabled and summaries are not ready yet, the project falls back to live Chronicle screenshot context.
+- Chronicle summary files when they exist
+- recent chats, email, and calendar when Chronicle summaries are not ready yet
 
-This is important because Chronicle is meant to become the strongest signal for:
+That keeps the refresh path lighter and more stable.
 
-- what you were actively doing
-- what you were reading
-- what you should probably resume next
+## How The Wake Flow Works
 
-## Current status
+1. Your wake phrase triggers a script or macOS shortcut.
+2. A pre-rendered greeting plays immediately.
+3. Codex opens.
+4. The latest cached briefing is spoken.
+5. In the background, the cache keeps getting refreshed every 30 minutes.
 
-This project is working, but it is still in an early practical stage, not a polished one-click product yet.
+The greeting and briefing are separate on purpose.
 
-What is already working well:
-
-- local voice generation
-- pre-rendered greetings
-- cached spoken briefings
-- recent chat ordering by latest activity, not creation time
-- cache cleanup and temp-file cleanup
-- Chronicle integration path
-
-What is still rough:
-
-- fresh Chronicle setups are noisy at first because Chronicle needs some time to build better memory summaries
-- the installer script is not built yet
-- macOS automation setup is not packaged yet
-- public onboarding is still manual
-
-## Who this is for
-
-This repo is for someone who:
-
-- uses Codex regularly
-- is comfortable with Python and terminal commands
-- wants a voice-first local assistant workflow on macOS
-- is okay with setting up a few things manually for now
-
-If you are a 2nd-year engineering student who knows basic Python, terminal commands, and virtual environments, you should be able to understand and use this repo.
+The greeting is instant. The real context work happens earlier through scheduled refreshes, so the wake-up experience feels much smoother.
 
 ## Requirements
 
-At the moment, assume the following:
+You need:
 
 - macOS
-- Python 3.11 or similar modern Python
-- `ffmpeg`
-- Codex CLI/Desktop installed and working
-- GitHub / Codex account already set up
-- Gmail / Google Calendar connectors configured in Codex if you want those sources used
-- Chronicle enabled in Codex if you want screen-aware context
-- local XTTS model files placed in `xtts-model/`
+- Homebrew
+- Codex CLI already installed and working
+- Codex logged in with the connectors you want to use
+- Chronicle enabled in Codex if you want Chronicle-based work context
 
-### Python dependencies
+Useful but separate from this repo:
 
-The current Python dependencies are:
+- a macOS Vocal Shortcut, Siri Shortcut, or any other wake-phrase trigger
 
-```txt
-coqui-tts==0.27.5
-transformers==4.57.6
-torchcodec==0.11.1
-```
+This repo does **not** create the wake phrase for you. It prepares the local voice, briefing, cache, and refresh automation.
 
-Install them with:
-
-```bash
-python3 -m venv .venv-coqui
-source .venv-coqui/bin/activate
-pip install -r requirements-coqui.txt
-```
-
-## Important note about model files
-
-This repo does **not** ship the XTTS model weights in GitHub.
-
-You need the local XTTS files in:
-
-```text
-xtts-model/model.pth
-xtts-model/config.json
-xtts-model/speakers_xtts.pth
-```
-
-Without those files, `coqui_lab.py` will fail on startup.
-
-This is intentional. Model files are large and should not live in the public source repo.
-
-## Quick start
+## Quick Start
 
 Clone the repo:
 
@@ -179,149 +78,138 @@ git clone https://github.com/mxdhavgautam/friday-for-codex.git
 cd friday-for-codex
 ```
 
-Create and activate a virtual environment:
+Run the installer:
 
 ```bash
-python3 -m venv .venv-coqui
+./install.sh
+```
+
+That one command will:
+
+- install `python@3.11` through Homebrew if needed
+- install `ffmpeg` through Homebrew if needed
+- create `.venv-coqui`
+- install the Python dependencies
+- download the XTTS model into `xtts-model/`
+- pre-render the greeting bank
+- build the first cached briefing
+- install the 30-minute LaunchAgent refresh job
+
+After that, test the manual flow:
+
+```bash
 source .venv-coqui/bin/activate
-pip install -r requirements-coqui.txt
-```
-
-Make sure `ffmpeg` is installed and your XTTS model files are in `xtts-model/`.
-
-Then test the voice system:
-
-```bash
-python coqui_lab.py demo --play
-python coqui_lab.py greeting --play
-```
-
-If that sounds right, pre-render the greeting bank:
-
-```bash
-python coqui_lab.py prerender-greetings
-```
-
-Then test the wake runner:
-
-```bash
 python wake_briefing.py
 ```
 
-## Most useful commands
+## Manual Commands
 
-### Voice and greeting commands
+Useful commands after install:
 
 ```bash
-python coqui_lab.py list-presets
+source .venv-coqui/bin/activate
 python coqui_lab.py list-greetings
-python coqui_lab.py demo --play
-python coqui_lab.py speak "Your generated briefing text here." --play
 python coqui_lab.py greeting --play
-python coqui_lab.py greeting --seed 7 --play
-python coqui_lab.py greeting --index 3 --play
-python coqui_lab.py greeting --no-render
-python coqui_lab.py prerender-greetings
-python coqui_lab.py prerender-greetings --force
 python coqui_lab.py play-prerendered-greeting --play
-```
-
-### Wake flow and cache commands
-
-```bash
 python wake_briefing.py
-python wake_briefing.py --no-open-app
 python wake_briefing.py --refresh-only
 python wake_briefing.py --print-cache-status
-python wake_briefing.py --print-prompt
-python wake_briefing.py --recent-chats 10
 ```
 
-## How the wake flow works
+## macOS Automation
 
-The intended flow is:
+This project installs a LaunchAgent that refreshes the briefing every 30 minutes.
 
-1. A wake phrase triggers the workflow.
-2. A pre-rendered greeting plays immediately.
-3. Codex opens.
-4. A cached briefing is used if it is still fresh.
-5. If the cache is stale, the project refreshes the context.
-6. The final briefing is spoken sentence by sentence.
+Useful automation commands:
 
-The reason for caching is simple:
+```bash
+source .venv-coqui/bin/activate
+python automation/manage_launch_agent.py status
+python automation/manage_launch_agent.py run-now
+python automation/manage_launch_agent.py uninstall
+```
 
-live connector fetches and model reasoning take time, so if everything happens only after the wake phrase, the experience feels slow and awkward.
+What the LaunchAgent does:
 
-## Cache behaviour
+- runs `automation/refresh_runner.py`
+- refreshes the cache every 30 minutes
+- skips duplicate work when the cache is still fresh
+- writes logs into `logs/`
 
-This project is intentionally aggressive about cleanup.
+## Uninstall
 
-It keeps:
+To remove the project-owned runtime setup:
 
-- one current `latest_briefing.json`
-- one current `cached-briefing-*.m4a/.json` set
-- one greeting bank
+```bash
+./uninstall.sh
+```
 
-It does **not** intentionally keep:
+This removes:
 
-- old briefing generations
-- old temporary WAV files
-- temporary Chronicle image copies used for briefing refresh
+- `.venv-coqui`
+- `xtts-model/`
+- `out/`
+- `tmp/`
+- `cache/`
+- `.cache/`
+- LaunchAgent setup for this project
 
-So the repo should not keep filling up with useless runtime garbage after repeated refreshes.
+It does **not** delete the source files of the repo.
 
-## Output folders
+It also does **not** delete your general Codex app login or your global connector setup.
 
-At runtime, the project creates these folders:
+## Project Layout
 
-- `out/coqui/` for final generated audio and metadata
-- `tmp/` for temporary working files
-- `cache/` for the latest briefing manifest
+Main files:
 
-These are runtime outputs, not source code.
+- `coqui_lab.py`: voice generation and greeting-bank commands
+- `wake_briefing.py`: main wake and briefing flow
+- `automation/refresh_runner.py`: scheduled refresh runner
+- `automation/manage_launch_agent.py`: LaunchAgent install/status/run/uninstall helper
+- `install.sh`: one-command local install
+- `uninstall.sh`: project-owned runtime cleanup
 
-## Design choices
+Main runtime folders:
 
-Some decisions in this repo are deliberate:
+- `out/coqui/`: final generated audio
+- `tmp/`: temporary audio files during rendering
+- `cache/`: latest briefing manifest
+- `.cache/`: local package/model/runtime caches
+- `logs/`: LaunchAgent and refresh logs
 
-- no backward compatibility hacks
-- local runtime data should stay local
-- source repo should stay clean
-- recent chats should be sorted by latest message activity
-- voice output should feel natural, so briefing playback is sentence by sentence
+## Design Choices
+
+Some choices here are intentional:
+
+- no backward-compatibility hacks
+- keep runtime data inside the project folder
+- keep only one active briefing cache at a time
+- clean temporary files after refresh
+- sort chats by latest activity, not by creation time
+- prefer Chronicle summaries over heavier live screen capture tricks
 
 ## Limitations
 
-Be aware of these current limitations:
+Current limitations:
 
-- this is macOS-first right now
-- `afplay` is used for local playback
-- Chronicle context gets much better after it has been running for some time
-- the install flow is still manual
-- the uninstall flow is not built yet
-- one-click automation setup is not built yet
+- macOS only
+- depends on Codex being installed already
+- depends on Codex connectors being available if you want email/calendar context
+- Chronicle is most useful after it has had some time to build summaries
+- wake phrase setup is still a manual macOS step outside this repo
 
-## Roadmap
+## Current Status
 
-The most likely next steps are:
+This project is already usable.
 
-- add a proper install script
-- add a clean uninstall script
-- package macOS automation setup
-- improve Chronicle-first reasoning once more Chronicle history exists
-- reduce first-run setup friction
+The install and uninstall scripts have been tested from a clean local copy, including:
 
-## Repo philosophy
+- fresh install
+- first briefing refresh
+- LaunchAgent setup
+- uninstall cleanup
 
-This project is not trying to be a fake sci-fi demo.
-
-It is trying to be a real local system that:
-
-- sounds cool
-- feels fast
-- uses actual context
-- stays understandable
-- can eventually be installed by normal users without chaos
+So this is no longer just a loose prototype. It now has a real local setup flow.
 
 ## License
 
