@@ -1,3 +1,5 @@
+![Friday for Codex banner](assets/readme/friday-for-codex-banner.png)
+
 # Friday for Codex
 
 `Friday for Codex` is a local macOS project that gives Codex a voice-triggered wake flow.
