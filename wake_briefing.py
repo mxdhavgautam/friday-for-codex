@@ -303,6 +303,10 @@ Instructions:
 - Start directly with the context update.
 - Keep it concise and natural for speech: 3 to 4 sentences max.
 - Keep each sentence short for speech, ideally under about 140 characters.
+- The tone should be polished, calm, and lightly JARVIS-like: composed, observant, and just a touch amused.
+- You may add one or two small witty touches if they feel natural, and a faintly teasing observation is welcome, but the briefing must still stay crisp and useful first.
+- The humor should be understated, intelligent, and a little playful, like a dry side comment or elegant jab, not cheesy, not overfriendly, and not a full joke setup.
+- Do not force humor into every response. If the situation is serious or time-sensitive, stay straight. If you do add wit, let it land in a short phrase rather than taking over a full sentence.
 - Briefly cover:
   1. the most relevant upcoming calendar item or free block,
   2. the genuinely important email or theme after reviewing the last 10 received emails,
@@ -376,13 +380,20 @@ def audio_metadata_paths_for_prefix(prefix: str, count: int) -> list[Path]:
     return [COQUI_OUT_DIR / f"{prefix}-{index}.json" for index in range(1, count + 1)]
 
 
+def matches_numbered_prefix(path: Path, prefix: str, suffix: str) -> bool:
+    return re.fullmatch(rf"{re.escape(prefix)}-\d+\.{re.escape(suffix)}", path.name) is not None
+
+
 def cleanup_audio_prefix(prefix: str) -> None:
-    for path in COQUI_OUT_DIR.glob(f"{prefix}-*.m4a"):
-        path.unlink(missing_ok=True)
-    for path in COQUI_OUT_DIR.glob(f"{prefix}-*.json"):
-        path.unlink(missing_ok=True)
-    for path in TMP_DIR.glob(f"{prefix}-*.wav"):
-        path.unlink(missing_ok=True)
+    for path in COQUI_OUT_DIR.iterdir():
+        if path.is_file() and (
+            matches_numbered_prefix(path, prefix, "m4a")
+            or matches_numbered_prefix(path, prefix, "json")
+        ):
+            path.unlink(missing_ok=True)
+    for path in TMP_DIR.iterdir():
+        if path.is_file() and matches_numbered_prefix(path, prefix, "wav"):
+            path.unlink(missing_ok=True)
 
 
 def cleanup_legacy_runtime_audio() -> None:
